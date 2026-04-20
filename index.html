@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>网格数据管理系统</title>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            font-family: system-ui, 'Segoe UI', '微软雅黑', sans-serif;
+            margin: 0;
+            background: #f5f7fb;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            overflow: hidden;
+        }
+        .login-container {
+            max-width: 400px;
+            margin: 80px auto;
+            background: white;
+            padding: 30px;
+            border-radius: 16px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+        }
+        .login-container h2 { text-align: center; margin-bottom: 24px; }
+        .input-group { margin-bottom: 16px; }
+        .input-group label { display: block; font-weight: 500; margin-bottom: 6px; }
+        .input-group input {
+            width: 100%; padding: 10px 12px;
+            border: 1px solid #ccc; border-radius: 8px; font-size: 14px;
+        }
+        button {
+            background: #2c5f8a; color: white; border: none;
+            padding: 10px 20px; border-radius: 8px; cursor: pointer;
+            font-size: 14px; width: 100%;
+        }
+        button:hover { background: #1e4668; }
+        .error-msg { color: #d32f2f; font-size: 13px; margin-top: 12px; text-align: center; }
+        .tabs { display: flex; border-bottom: 1px solid #ddd; background: #fafafa; }
+        .tab-btn {
+            background: none; color: #333; width: auto;
+            padding: 12px 24px; border-radius: 0; margin: 0;
+            font-weight: normal; border-bottom: 2px solid transparent;
+        }
+        .tab-btn.active {
+            background: white; border-bottom: 2px solid #2c5f8a;
+            color: #2c5f8a; font-weight: 600;
+        }
+        .tab-content { display: none; padding: 24px; }
+        .tab-content.active { display: block; }
+        .filters {
+            display: flex; gap: 16px; flex-wrap: wrap;
+            margin-bottom: 24px; align-items: flex-end;
+            background: #f9f9f9; padding: 16px; border-radius: 8px;
+        }
+        .filter-group { display: flex; flex-direction: column; gap: 6px; }
+        .filter-group label { font-size: 13px; font-weight: 500; }
+        select, input {
+            padding: 8px 12px; border: 1px solid #ccc;
+            border-radius: 6px; min-width: 160px;
+        }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 16px; }
+        th, td { border: 1px solid #ddd; padding: 8px 10px; text-align: left; vertical-align: top; }
+        th { background: #f2f2f2; font-weight: 600; }
+        .log-area {
+            background: #1e1e1e; color: #d4d4d4; padding: 12px;
+            border-radius: 6px; font-family: monospace; font-size: 12px;
+            height: 200px; overflow-y: auto; margin-top: 16px;
+        }
+        .upload-area {
+            border: 2px dashed #aaa; padding: 30px; text-align: center;
+            background: #fef9e6; border-radius: 12px; margin-bottom: 20px; cursor: pointer;
+        }
+        .upload-area.drag-over { background: #e6f0ff; border-color: #2c5f8a; }
+        .progress-bar { background: #e0e0e0; border-radius: 20px; height: 12px; margin: 10px 0; width: 100%; }
+        .progress-fill { background: #2c5f8a; width: 0%; height: 12px; border-radius: 20px; transition: width 0.2s; }
+        .btn-download { background: #4caf50; margin-bottom: 16px; width: auto; display: inline-block; }
+        .flex-between { display: flex; justify-content: space-between; align-items: center; }
+        hr { margin: 20px 0; }
+        .info-note { background: #eef2fa; padding: 8px 12px; border-radius: 6px; font-size: 13px; }
+        /* 同步状态提示 */
+        .sync-bar {
+            background: #e8f5e9; color: #2e7d32; font-size: 12px;
+            padding: 6px 16px; display: flex; align-items: center; gap: 8px;
+            border-bottom: 1px solid #c8e6c9;
+        }
+        .sync-dot {
+            width: 8px; height: 8px; border-radius: 50%;
+            background: #4caf50; display: inline-block;
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0%,100%{opacity:1} 50%{opacity:0.4}
+        }
+        .sync-bar.offline { background: #fff3e0; color: #e65100; border-color: #ffe0b2; }
+        .sync-bar.offline .sync-dot { background: #ff9800; animation: none; }
+        /* 加载遮罩 */
+        .loading-overlay {
+            position: fixed; inset: 0;
+            background: rgba(255,255,255,0.85);
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            z-index: 9999; font-size: 16px; color: #555;
+            gap: 16px;
+        }
+        .spinner {
+            width: 40px; height: 40px; border: 4px solid #ddd;
+            border-top-color: #2c5f8a; border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+<div id="app"></div>
+
+<script>
+    // ========== Supabase 配置 ==========
+    const SUPABASE_URL = 'https://ufspzqxkowcgxkysltsa.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_GzMoKuIEmXQ81miEDNMxwg_R_qop6ML';
+    const { createClient } = supabase;
+    const db = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    // ========== SHA-256 哈希函数==========
+    async function sha256(message) {
+        const msgBuffer = new TextEncoder().encode(message);
+        const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
+        const hashArray = Array.from(new Uint8Array(hashBuffer));
+        return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    // ========== 云端登录验证 ==========
+    async function loginWithSupabase(account, password) {
+        const hash = await sha256(password);
+        const { data, error } = await db
+            .from('accounts')
+            .select('account, role, district, grid_name')
+            .eq('account', account)
+            .eq('password_hash', hash)
+            .single();
+        if (error || !data) return null;
+        return {
+            account: data.account,
+            role: data.role,
+            district: data.district,
+            gridName: data.grid_name
+        };
+    }
+
+    // ========== 云端数据读写 ==========
+    let cachedData = []; 
+
+    async function getAllData() {
+        const { data, error } = await db.from('grid_data').select('*');
+        if (error) { console.error('读取失败', error); return cachedData; }
+        cachedData = (data || []).map(row => ({
+            district: row.district,
+            gridName: row.grid_name,
+            month: row.month,
+            // indicators 存为有序数组 [{path, value}, ...]，兼容旧的对象格式
+            indicators: Array.isArray(row.indicators)
+                ? row.indicators
+                : Object.entries(row.indicators || {}).map(([path, value]) => ({ path, value }))
+        }));
+        return cachedData;
+    }
+
+    async function upsertGridData(entry) {
+        // indicators 必须是有序数组 [{path, value}, ...]
+        const indicatorsArr = Array.isArray(entry.indicators)
+            ? entry.indicators
+            : Object.entries(entry.indicators || {}).map(([path, value]) => ({ path, value }));
+        const { error } = await db.from('grid_data').upsert({
+            district: entry.district,
+            grid_name: entry.gridName,
+            month: entry.month,
+            indicators: indicatorsArr,
+            updated_at: new Date().toISOString()
+        }, { onConflict: 'grid_name,month' });
+        if (error) throw new Error('保存到云端失败: ' + error.message);
+    }
+
+    // ========== 数据变化自动刷新 ==========
+    let realtimeChannel = null;
+    function subscribeRealtime() {
+        if (realtimeChannel) return;
+        realtimeChannel = db.channel('grid_data_changes')
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'grid_data' }, async () => {
+                // 数据有更新，重新加载并刷新页面
+                await getAllData();
+                if (currentUser) renderMainPanel();
+                updateSyncBar(true, '数据已同步更新');
+            })
+            .subscribe((status) => {
+                if (status === 'SUBSCRIBED') updateSyncBar(true, '实时同步已连接');
+                else if (status === 'CLOSED' || status === 'CHANNEL_ERROR') updateSyncBar(false, '同步连接断开');
+            });
+    }
+
+    function updateSyncBar(online, msg) {
+        const bar = document.getElementById('syncBar');
+        if (!bar) return;
+        bar.className = 'sync-bar' + (online ? '' : ' offline');
+        bar.innerHTML = `<span class="sync-dot"></span>${msg} &nbsp;·&nbsp; ${new Date().toLocaleTimeString()}`;
+    }
+
+    // ========== 加载遮罩 ==========
+    function showLoading(msg) {
+        let el = document.getElementById('loadingOverlay');
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'loadingOverlay';
+            el.className = 'loading-overlay';
+            document.body.appendChild(el);
+        }
+        el.innerHTML = `<div class="spinner"></div><div>${msg || '加载中...'}</div>`;
+        el.style.display = 'flex';
+    }
+    function hideLoading() {
+        const el = document.getElementById('loadingOverlay');
+        if (el) el.style.display = 'none';
+    }
+
+    // ========== Excel 模板生成 ==========
+    function generateTemplateBlob() {
+        const sampleHeaders = [
+            ["/","/","/","区县","李沧","李沧","即墨","胶州","黄岛","开发","城阳","高新","市南","市北","崂山"],
+            ["/","/","/","网格","李沧区-九水路社区网格","李沧区-湘潭路社区网格","即墨区-环秀社区网格","胶州市-中云社区网格","黄岛区-城中社区网格","开发区-辛安社区网格","城阳区-城区社区网格","高新区-上马乡镇网格","市南区-香港中路聚类网格","市北区-敦化路聚类网格","崂山区-中韩工业园网格"],
+            ["/","/","/","月份","3月","3月","3月","3月","3月","3月","3月","3月","3月","3月","3月"]
+        ];
+        const indicatorsList = [
+            ["1.网格收入及三个平衡","网格出账收入","月收入","月收入-万元"],
+            ["1.网格收入及三个平衡","网格出账收入","月收入","同比增幅"],
+            ["1.网格收入及三个平衡","网格出账收入","月收入","环比增幅"],
+            ["2.网格用户及ARPU","用户（活动用户口径）","新增","月新增"],
+            ["2.网格用户及ARPU","用户（活动用户口径）","净增","月净增"],
+            ["2.网格用户及ARPU","ARPU（省内口径）","/","月ARPU"],
+            ["３.网格中高端","中高端运营十张图","1.规模","中高端客户数（考核口径）"],
+            ["３.网格中高端","中高端运营十张图","2.收入","中高端客户ARPU（考核口径）"],
+            ["４.网格宽带","宽带","有线宽带（家＋企）","月新增"],
+            ["４.网格宽带","站点","/","端口实装率"]
+        ];
+        let sheetData = [...sampleHeaders];
+        for(let row of indicatorsList) {
+            let newRow = [...row];
+            let gridCount = sampleHeaders[0].length - 4;
+            for(let i=0;i<gridCount;i++) newRow.push("");
+            sheetData.push(newRow);
+        }
+        const ws = XLSX.utils.aoa_to_sheet(sheetData);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Sheet1");
+        return XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    }
+
+    // ========== Excel 解析导入 ==========
+    async function parseExcelAndImport(file, onProgress, onLog) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = async function(e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+                    const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+                    if (!rows || rows.length < 4) { reject(new Error("模板至少需要4行数据")); return; }
+                    const headerRow0 = rows[0];
+                    const headerRow1 = rows[1];
+                    const headerRow2 = rows[2];
+                    const gridColumns = [];
+                    for (let col = 4; col < rows[0].length; col++) {
+                        const district = headerRow0[col] ? String(headerRow0[col]).trim() : "";
+                        const gridName = headerRow1[col] ? String(headerRow1[col]).trim() : "";
+                        const month = headerRow2[col] ? String(headerRow2[col]).trim() : "";
+                        if (gridName && month) gridColumns.push({ col, district, gridName, month });
+                    }
+                    if (gridColumns.length === 0) { reject(new Error("未找到有效的网格数据列")); return; }
+                    onLog(`✅ 发现 ${gridColumns.length} 个网格数据列`);
+                    const results = [];
+                    for (let gc of gridColumns) {
+                        
+                        const indicators = [];
+                        for (let rowIdx = 3; rowIdx < rows.length; rowIdx++) {
+                            const row = rows[rowIdx];
+                            if (!row || row.length < 4) continue;
+                            const partA = row[0] ? String(row[0]).trim() : "";
+                            const partB = row[1] ? String(row[1]).trim() : "";
+                            const partC = row[2] ? String(row[2]).trim() : "";
+                            const partD = row[3] ? String(row[3]).trim() : "";
+                            const indicatorPath = `${partA}|${partB}|${partC}|${partD}`;
+                            let val = row[gc.col];
+                            let numericVal = (val === undefined || val === "") ? null : (isNaN(Number(val)) ? String(val).trim() : Number(val));
+                            if (numericVal !== null && numericVal !== "") {
+                                indicators.push({ path: indicatorPath, value: numericVal });
+                            }
+                        }
+                        if (indicators.length === 0) {
+                            onLog(`⚠️ 网格 ${gc.gridName} 无指标数据，跳过`);
+                            continue;
+                        }
+                        results.push({ district: gc.district, gridName: gc.gridName, month: gc.month, indicators });
+                    }
+                    // 上传到云端
+                    let uploaded = 0;
+                    for (let item of results) {
+                        await upsertGridData(item);
+                        uploaded++;
+                        onProgress(uploaded / results.length * 100);
+                        onLog(`☁️ 已上传: ${item.gridName} (${item.month})`);
+                    }
+                    onLog(`✅ 全部上传完成，共 ${results.length} 个网格`);
+                    resolve(results);
+                } catch(err) {
+                    reject(err);
+                }
+            };
+            reader.onerror = () => reject(new Error("文件读取失败"));
+            reader.readAsArrayBuffer(file);
+        });
+    }
+
+    // ========== 渲染应用 ==========
+    let currentUser = null;
+
+    function renderLogin() {
+        const app = document.getElementById("app");
+        app.innerHTML = `
+            <div class="login-container">
+                <h2>网格数据系统登录</h2>
+                <div class="input-group">
+                    <label>账号</label>
+                    <input type="text" id="loginAccount" placeholder="请输入账号" />
+                </div>
+                <div class="input-group">
+                    <label>密码</label>
+                    <input type="password" id="loginPassword" placeholder="密码" />
+                </div>
+                <button id="loginBtn">登录</button>
+                <div id="loginError" class="error-msg"></div>
+            </div>
+        `;
+        const doLogin = async () => {
+            const acc = document.getElementById("loginAccount").value.trim();
+            const pwd = document.getElementById("loginPassword").value.trim();
+            if (!acc || !pwd) { document.getElementById("loginError").innerText = "请输入账号和密码"; return; }
+            const loginBtn = document.getElementById("loginBtn");
+            loginBtn.disabled = true;
+            loginBtn.innerText = "验证中...";
+            const user = await loginWithSupabase(acc, pwd);
+            loginBtn.disabled = false;
+            loginBtn.innerText = "登录";
+            if (!user) { document.getElementById("loginError").innerText = "账号或密码错误"; return; }
+            currentUser = user;
+            showLoading('正在连接云端数据...');
+            await getAllData();
+            hideLoading();
+            subscribeRealtime();
+            renderMainPanel();
+        };
+        document.getElementById("loginBtn").onclick = doLogin;
+        document.getElementById("loginPassword").onkeydown = (e) => { if(e.key==='Enter') doLogin(); };
+        document.getElementById("loginAccount").onkeydown = (e) => { if(e.key==='Enter') doLogin(); };
+    }
+
+    async function renderMainPanel() {
+        const app = document.getElementById("app");
+        const isAdmin = currentUser.role === "admin";
+        const allowedGridName = isAdmin ? null : currentUser.gridName;
+
+        showLoading('加载数据中...');
+        let allData = await getAllData();
+        hideLoading();
+
+        let monthsSet = new Set();
+        allData.forEach(d => monthsSet.add(d.month));
+        let months = Array.from(monthsSet).sort((a,b)=>{
+            let numA = parseInt(a)||0, numB=parseInt(b)||0;
+            return numA-numB;
+        });
+        const currentDate = new Date();
+        const defaultMonth = `${currentDate.getMonth()+1}月`;
+        let selectedMonth = months.includes(defaultMonth) ? defaultMonth : (months[0] || "3月");
+
+        app.innerHTML = `
+            <div class="container">
+                <div id="syncBar" class="sync-bar"><span class="sync-dot"></span>正在连接实时同步...</div>
+                <div class="tabs" id="tabsHeader"></div>
+                <div id="tabContent"></div>
+            </div>
+        `;
+
+        const tabsHeader = document.getElementById("tabsHeader");
+        const tabContent = document.getElementById("tabContent");
+        let activeTab = isAdmin ? "query" : "data";
+
+        function buildTabs() {
+            tabsHeader.innerHTML = "";
+            if(isAdmin) {
+                addTabBtn("数据查询", "query");
+                addTabBtn("数据导入", "import");
+            } else {
+                addTabBtn("我的网格数据", "data");
+            }
+            // 退出按钮
+            const logoutBtn = document.createElement("button");
+            logoutBtn.style = "width:auto;margin-left:auto;margin-right:8px;background:#888;padding:8px 16px;";
+            logoutBtn.innerText = "退出登录";
+            logoutBtn.onclick = () => {
+                if(realtimeChannel) { db.removeChannel(realtimeChannel); realtimeChannel = null; }
+                currentUser = null;
+                renderLogin();
+            };
+            tabsHeader.appendChild(logoutBtn);
+            setActiveTab(activeTab);
+        }
+
+        function addTabBtn(label, id) {
+            const btn = document.createElement("button");
+            btn.className = `tab-btn ${activeTab===id?'active':''}`;
+            btn.innerText = label;
+            btn.onclick = () => { activeTab = id; setActiveTab(id); };
+            tabsHeader.appendChild(btn);
+        }
+
+        function setActiveTab(tabId) {
+            document.querySelectorAll(".tab-btn").forEach(btn=>btn.classList.remove("active"));
+            const btns = document.querySelectorAll(".tab-btn");
+            const idx = Array.from(btns).findIndex(btn =>
+                (tabId==="query"&&btn.innerText==="数据查询") ||
+                (tabId==="import"&&btn.innerText==="数据导入") ||
+                (tabId==="data"&&btn.innerText==="我的网格数据")
+            );
+            if(idx!==-1) btns[idx].classList.add("active");
+            if(tabId==="query" && isAdmin) renderAdminQuery(allData, months, selectedMonth, (newMonth)=>{ selectedMonth=newMonth; renderAdminQuery(allData, months, selectedMonth); });
+            else if(tabId==="import" && isAdmin) renderImportPanel();
+            else if(tabId==="data") renderGridDataPanel(allData, allowedGridName);
+        }
+
+        function renderAdminQuery(data, monthList, curMonth, onMonthChange) {
+            let districts = [...new Set(data.map(d=>d.district).filter(d=>d))];
+            let selectedDistrict = "";
+            let selectedGrid = "";
+            let currentMonth = curMonth;
+            let filteredData = data.filter(d=>d.month===currentMonth);
+
+            function updateGridOptions() {
+                const gridSel = document.getElementById("gridSelect");
+                if(gridSel) {
+                    let opts = filteredData.filter(d=>!selectedDistrict||d.district===selectedDistrict).map(d=>d.gridName);
+                    let unique = [...new Set(opts)];
+                    gridSel.innerHTML = `<option value="">-- 请选择网格 --</option>` + unique.map(g=>`<option value="${g}">${g}</option>`).join("");
+                    if(selectedGrid && unique.includes(selectedGrid)) gridSel.value = selectedGrid;
+                    else selectedGrid = "";
+                }
+            }
+            function renderTable() {
+                let targetData = filteredData.find(d=>d.gridName===selectedGrid && d.month===currentMonth);
+                const tbody = document.getElementById("dataTableBody");
+                if(!tbody) return;
+                if(!targetData || !targetData.indicators || targetData.indicators.length === 0) {
+                    tbody.innerHTML = "<tr><td colspan='2'>暂无数据，请导入或选择其他条件</td></tr>";
+                    return;
+                }
+                let html = "";
+                for(let item of targetData.indicators) {
+                    let displayPath = item.path.replace(/\|/g, " → ");
+                    html += `<tr><td style="width:50%">${displayPath}</td><td>${item.value}</td></tr>`;
+                }
+                tbody.innerHTML = html;
+            }
+
+            tabContent.innerHTML = `
+                <div class="filters">
+                    <div class="filter-group"><label>月份</label><select id="monthSelect"></select></div>
+                    <div class="filter-group"><label>区县</label><select id="districtSelect"><option value="">全部</option>${districts.map(d=>`<option value="${d}">${d}</option>`).join("")}</select></div>
+                    <div class="filter-group"><label>网格</label><select id="gridSelect"><option value="">-- 请先选择区县 --</option></select></div>
+                </div>
+                <div><h3>指标数据表</h3><table><thead><tr><th>指标路径</th><th>数值</th></tr></thead><tbody id="dataTableBody"></tbody></table></div>
+            `;
+            const monthSel = document.getElementById("monthSelect");
+            monthSel.innerHTML = monthList.map(m=>`<option value="${m}" ${m===currentMonth?"selected":""}>${m}</option>`).join("");
+            monthSel.onchange = (e) => { currentMonth=e.target.value; filteredData=data.filter(d=>d.month===currentMonth); if(onMonthChange) onMonthChange(currentMonth); else renderAdminQuery(data, monthList, currentMonth); };
+            document.getElementById("districtSelect").onchange = (e) => { selectedDistrict=e.target.value; updateGridOptions(); renderTable(); };
+            document.getElementById("gridSelect").onchange = (e) => { selectedGrid=e.target.value; renderTable(); };
+            updateGridOptions();
+            renderTable();
+        }
+
+        function renderGridDataPanel(all, gridName) {
+            let monthsAvail = [...new Set(all.filter(d=>d.gridName===gridName).map(d=>d.month))].sort();
+            function loadTable(month) {
+                const entry = all.find(d=>d.gridName===gridName && d.month===month);
+                let html = "<table><thead><tr><th>指标路径</th><th>数值</th></tr></thead><tbody>";
+                if(entry && entry.indicators && entry.indicators.length > 0) {
+                    for(let item of entry.indicators) {
+                        html += `<tr><td>${item.path.replace(/\|/g," → ")}</td><td>${item.value}</td></tr>`;
+                    }
+                } else html += "<tr><td colspan='2'>暂无数据</td></tr>";
+                html += "</tbody></table>";
+                document.getElementById("gridDataBody").innerHTML = html;
+            }
+            tabContent.innerHTML = `
+                <div class="info-note">当前网格：<strong>${gridName}</strong>，数据由管理员上传，更新后将自动同步刷新。</div>
+                <div class="filters"><div class="filter-group"><label>选择月份</label><select id="monthGridSelect"></select></div></div>
+                <div id="gridDataBody"></div>
+            `;
+            const sel = document.getElementById("monthGridSelect");
+            if(monthsAvail.length === 0) {
+                sel.innerHTML = '<option>暂无数据</option>';
+                document.getElementById("gridDataBody").innerHTML = "<p>暂无数据，请等待管理员上传。</p>";
+                return;
+            }
+            sel.innerHTML = monthsAvail.map(m=>`<option value="${m}">${m}</option>`).join("");
+            loadTable(monthsAvail[0]);
+            sel.onchange = (e) => loadTable(e.target.value);
+        }
+
+        function renderImportPanel() {
+            tabContent.innerHTML = `
+                <div><button id="downloadTemplateBtn" class="btn-download">📥 下载标准模板 (Excel)</button></div>
+                <div class="upload-area" id="dropZone">
+                    <p>拖拽 Excel 文件至此区域 或 点击选择文件</p>
+                    <input type="file" id="fileInput" accept=".xlsx,.xls" style="display:none" />
+                    <button id="selectFileBtn" style="width:auto;margin-top:10px;">选择文件</button>
+                </div>
+                <div class="progress-bar"><div id="uploadProgress" class="progress-fill"></div></div>
+                <div class="log-area" id="importLog"></div>
+            `;
+            const dropZone = document.getElementById("dropZone");
+            const fileInput = document.getElementById("fileInput");
+            const logDiv = document.getElementById("importLog");
+            const progressFill = document.getElementById("uploadProgress");
+
+            function addLog(msg) { logDiv.innerHTML += `[${new Date().toLocaleTimeString()}] ${msg}\n`; logDiv.scrollTop = logDiv.scrollHeight; }
+            function setProgress(pct) { progressFill.style.width = `${pct}%`; }
+
+            async function handleFile(file) {
+                if(!file) return;
+                addLog(`开始解析: ${file.name}`);
+                setProgress(5);
+                try {
+                    await parseExcelAndImport(file, (p)=>setProgress(p), addLog);
+                    addLog("✅ 数据已上传到云端，所有用户将自动刷新");
+                    setProgress(100);
+                    setTimeout(()=>setProgress(0), 2000);
+                    allData = await getAllData();
+                } catch(err) {
+                    addLog(`❌ 导入失败: ${err.message}`);
+                    setProgress(0);
+                }
+            }
+
+            dropZone.ondragover = (e) => { e.preventDefault(); dropZone.classList.add("drag-over"); };
+            dropZone.ondragleave = () => dropZone.classList.remove("drag-over");
+            dropZone.ondrop = (e) => { e.preventDefault(); dropZone.classList.remove("drag-over"); handleFile(e.dataTransfer.files[0]); };
+            document.getElementById("selectFileBtn").onclick = () => fileInput.click();
+            fileInput.onchange = (e) => handleFile(e.target.files[0]);
+            document.getElementById("downloadTemplateBtn").onclick = () => {
+                const blob = new Blob([generateTemplateBlob()], {type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+                const link = document.createElement("a");
+                link.href = URL.createObjectURL(blob);
+                link.download = "网格数据导入模板.xlsx";
+                link.click();
+                URL.revokeObjectURL(link.href);
+                addLog("模板下载已触发");
+            };
+        }
+
+        buildTabs();
+    }
+
+    // 启动
+    renderLogin();
+</script>
+</body>
+</html>
